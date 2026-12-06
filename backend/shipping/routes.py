@@ -64,8 +64,11 @@ def out_count(lot_id: int, body: OutCountBody, authorization: str | None = Heade
 
 @router.post("/lots/{lot_id}/stress")
 def stress(lot_id: int, body: StressBody, authorization: str | None = Header(default=None)) -> dict:
-    _require_session(authorization)
-    result = ship_svc.record_stress_check(lot_id, body.stress_mpa)
+    # glassdraw-11：填写人来自身份鉴权会话，随预填拒绝留痕一起进编年审计。
+    session = _require_session(authorization)
+    result = ship_svc.record_stress_check(
+        lot_id, body.stress_mpa, filler_id=session["user_id"]
+    )
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("reason"))
     return result

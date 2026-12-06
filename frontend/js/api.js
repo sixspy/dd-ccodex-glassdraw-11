@@ -1,5 +1,7 @@
 /* 玻璃拉管退火台 API 客户端 */
 (function (global) {
+  const { createApp, ref, computed, h } = Vue;
+
   const TOKEN_KEY = "glassdraw_token";
 
   function getToken() {
@@ -39,6 +41,12 @@
     },
     logout() {
       return request("/api/v1/auth/logout", { method: "POST" });
+    },
+    audit: {
+      chronicle(lotId) {
+        const q = lotId ? "?lot_id=" + encodeURIComponent(lotId) : "";
+        return request("/api/v1/audit/chronicle" + q);
+      },
     },
     furnace: {
       runs(status) {
@@ -95,6 +103,15 @@
       },
       markReturn(id) {
         return request("/api/v1/gauges/wall/" + id + "/return", { method: "POST" });
+      },
+      quickTests() {
+        return request("/api/v1/gauges/quick-tests");
+      },
+      recordQuickTest(lotId) {
+        return request("/api/v1/gauges/quick-test", {
+          method: "POST",
+          body: JSON.stringify({ lot_id: lotId }),
+        });
       },
     },
     shipping: {

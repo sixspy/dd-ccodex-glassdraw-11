@@ -6,10 +6,10 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Generator, Iterator
+from typing import Any, Generator
 
 from backend.config import DB_PATH, SEED_PATH
-from backend.db.schema import SCHEMA_SQL
+from backend.db.schema import COLUMN_MIGRATIONS, SCHEMA_SQL
 
 UTC_FMT = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -27,6 +27,7 @@ def get_connection() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 
@@ -46,10 +47,20 @@ def db_session() -> Generator[sqlite3.Connection, None, None]:
 def init_database(force_seed: bool = False) -> None:
     with db_session() as conn:
         conn.executescript(SCHEMA_SQL)
+        _run_column_migrations(conn)
         cur = conn.execute("SELECT COUNT(*) AS c FROM users")
         count = int(cur.fetchone()["c"])
         if count == 0 or force_seed:
             _load_seed(conn)
+
+
+def _run_column_migrations(conn: sqlite3.Connection) -> None:
+    """对旧库幂等补列（SQLite 无 ADD COLUMN IF NOT EXISTS）。"""
+    for table, additions in COLUMN_MIGRATIONS.items():
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        for column, ddl_type in additions:
+            if column not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}")
 
 
 def _load_seed(conn: sqlite3.Connection) -> None:

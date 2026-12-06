@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.anneal.routes import router as anneal_router
+from backend.audit.routes import router as audit_router
 from backend.db.connection import init_database
 from backend.furnace.routes import router as furnace_router
 from backend.gauges.routes import router as gauges_router
@@ -23,6 +24,10 @@ app = FastAPI(title="玻璃拉管退火台", version="1.0.0")
 @app.on_event("startup")
 def on_startup() -> None:
     init_database()
+    # glassdraw-11：启动时把旧库中「章未盖而应力栏有数」的预填残留清出并留痕。
+    from backend.shipping.service import reconcile_unstamped_prefills
+
+    reconcile_unstamped_prefills()
 
 
 @app.get("/api/health")
@@ -31,6 +36,7 @@ def health() -> dict:
 
 
 app.include_router(identity_router, prefix="/api/v1")
+app.include_router(audit_router, prefix="/api/v1")
 app.include_router(mutex_router, prefix="/api/v1")
 app.include_router(furnace_router, prefix="/api/v1")
 app.include_router(anneal_router, prefix="/api/v1")

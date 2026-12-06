@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import secrets
 from typing import Any, Callable
 
 from backend.stubs import (
@@ -53,6 +55,13 @@ SCENE_HOOKS: dict[str, list[str]] = {
 
 def run_cut_checks(scene: str, ctx: dict[str, Any]) -> list[dict[str, Any]]:
     names = SCENE_HOOKS.get(scene, [])
+    return run_named_cuts(names, ctx, scene=scene)
+
+
+def run_named_cuts(
+    names: list[str], ctx: dict[str, Any], scene: str = "ship_stamp"
+) -> list[dict[str, Any]]:
+    """只运行指定切口（用于事务内精确门禁，避免把「预填禁令」误挂到盖章动作本身）。"""
     lookup = {name: fn for name, fn in CUT_MODULES}
     results: list[dict[str, Any]] = []
     for name in names:

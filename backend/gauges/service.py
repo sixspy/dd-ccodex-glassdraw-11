@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from backend.audit import EVENT_QUICK_TEST_RECORDED, record_event
 from backend.db.connection import UTC_FMT, fetch_all, fetch_one, get_connection
 from backend.stubs.registry import run_cut_checks
 
@@ -79,6 +80,74 @@ def mark_sample_returned(gauge_id: int) -> dict[str, Any]:
         conn.execute("UPDATE wall_gauges SET sample_returned = 1 WHERE id = ?", (gauge_id,))
         conn.commit()
         return {"ok": True}
+    finally:
+        conn.close()
+
+
+def record_stress_quick_test(lot_id: int, inspector_id: int) -> dict[str, Any]:
+    """测厚联检：登记应力快测时间（快测确实发生的证据）。
+
+    只记时间与登记人，不写应力数值 —— glassdraw-11 口径下正式应力数值
+    只在盖合格章的事务里落正式栏，避免栏里有数又在别处存一份。
+    快测时间一旦登记不被重复操作覆盖（保留真实首测时间）。
+    """
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        lot = fetch_one(conn, "SELECT * FROM ship_lots WHERE id = ?", (lot_id,))
+        if not lot:
+            conn.rollback()
+            return {"ok": False, "reason": "批次不存在"}
+
+        existing = lot.get("quick_test_at")
+        if existing:
+            conn.rollback()
+            return {
+                "ok": True,
+                "quick_test_at": existing,
+                "inspector_id": lot.get("quick_test_inspector_id"),
+                "renewed": False,
+            }
+
+        at = _utc_now()
+        conn.execute(
+            "UPDATE ship_lots SET quick_test_at = ?, quick_test_inspector_id = ? WHERE id = ?",
+            (at, inspector_id, lot_id),
+        )
+        record_event(
+            EVENT_QUICK_TEST_RECORDED,
+            lot_id=lot_id,
+            lot_code=lot["lot_code"],
+            filler_id=inspector_id,
+            detail={"via": "gauges.joint_inspection", "quick_test_at": at},
+            conn=conn,
+        )
+        conn.commit()
+        return {"ok": True, "quick_test_at": at, "inspector_id": inspector_id, "renewed": True}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def list_stress_quick_tests() -> list[dict[str, Any]]:
+    """测厚联检页「快测时间」数据源：每批的快测时间/登记人/章态/正式应力投影。"""
+    conn = get_connection()
+    try:
+        return fetch_all(
+            conn,
+            """
+            SELECT l.id AS lot_id, l.lot_code, l.quick_test_at,
+                   l.quick_test_inspector_id, u.display_name AS inspector_name,
+                   l.stamp_applied, l.stress_checked,
+                   ss.stress_mpa AS official_stress_mpa
+            FROM ship_lots l
+            LEFT JOIN users u ON u.id = l.quick_test_inspector_id
+            LEFT JOIN stress_stamps ss ON ss.lot_id = l.id AND l.stamp_applied = 1
+            ORDER BY l.id DESC LIMIT 200
+            """,
+        )
     finally:
         conn.close()
 

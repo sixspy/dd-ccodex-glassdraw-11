@@ -80,11 +80,15 @@ CREATE TABLE IF NOT EXISTS ship_lots (
     ship_status TEXT NOT NULL DEFAULT 'in_kiln',
     wrong_ship_flag INTEGER NOT NULL DEFAULT 0,
     disposition TEXT,
+    quick_test_at TEXT,
+    quick_test_inspector_id INTEGER,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (run_id) REFERENCES furnace_runs(id),
-    FOREIGN KEY (slot_id) REFERENCES kiln_slots(id)
+    FOREIGN KEY (slot_id) REFERENCES kiln_slots(id),
+    FOREIGN KEY (quick_test_inspector_id) REFERENCES users(id)
 );
 
+-- 正式应力栏：每个批次至多一条正式记录；它只在盖合格章的同一事务里写入。
 CREATE TABLE IF NOT EXISTS stress_stamps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     lot_id INTEGER NOT NULL,
@@ -95,6 +99,27 @@ CREATE TABLE IF NOT EXISTS stress_stamps (
     FOREIGN KEY (lot_id) REFERENCES ship_lots(id),
     FOREIGN KEY (stamper_id) REFERENCES users(id)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_stress_stamps_lot ON stress_stamps(lot_id);
+
+-- 编年审计：章前预填拒绝 / 污染清除 / 快测登记 / 盖章升正，全部留痕。
+CREATE TABLE IF NOT EXISTS audit_chronicle (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cut_id TEXT NOT NULL DEFAULT 'glassdraw-11',
+    event_type TEXT NOT NULL,
+    lot_id INTEGER,
+    lot_code TEXT,
+    stress_mpa REAL,
+    filler_id INTEGER,
+    filler_name TEXT,
+    detail TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (lot_id) REFERENCES ship_lots(id),
+    FOREIGN KEY (filler_id) REFERENCES users(id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_audit_chronicle_lot ON audit_chronicle(lot_id);
+CREATE INDEX IF NOT EXISTS ix_audit_chronicle_type ON audit_chronicle(event_type);
 
 CREATE TABLE IF NOT EXISTS maint_plates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -127,6 +152,14 @@ CREATE TABLE IF NOT EXISTS shadow_holds (
 );
 """
 
+# 旧库增量迁移：CREATE TABLE IF NOT EXISTS 不会给已存在的表补列。
+COLUMN_MIGRATIONS: dict[str, list[tuple[str, str]]] = {
+    "ship_lots": [
+        ("quick_test_at", "TEXT"),
+        ("quick_test_inspector_id", "INTEGER"),
+    ],
+}
+
 TABLE_NAMES = [
     "users",
     "furnace_runs",
@@ -135,6 +168,7 @@ TABLE_NAMES = [
     "kiln_slots",
     "ship_lots",
     "stress_stamps",
+    "audit_chronicle",
     "maint_plates",
     "mutex_events",
     "shadow_holds",

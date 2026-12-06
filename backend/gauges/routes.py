@@ -16,6 +16,10 @@ class GaugeBody(BaseModel):
     gauge_reading_ok: bool = True
 
 
+class QuickTestBody(BaseModel):
+    lot_id: int = Field(gt=0)
+
+
 @router.get("/wall")
 def wall_gauges(kiln_slot: str | None = None, authorization: str | None = Header(default=None)) -> dict:
     _require_session(authorization)
@@ -41,6 +45,21 @@ def post_gauge(body: GaugeBody, authorization: str | None = Header(default=None)
 def sample_return(gauge_id: int, authorization: str | None = Header(default=None)) -> dict:
     _require_session(authorization)
     return gauge_svc.mark_sample_returned(gauge_id)
+
+
+@router.post("/quick-test")
+def post_quick_test(body: QuickTestBody, authorization: str | None = Header(default=None)) -> dict:
+    session = _require_session(authorization)
+    result = gauge_svc.record_stress_quick_test(body.lot_id, session["user_id"])
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("reason"))
+    return result
+
+
+@router.get("/quick-tests")
+def quick_tests(authorization: str | None = Header(default=None)) -> dict:
+    _require_session(authorization)
+    return {"items": gauge_svc.list_stress_quick_tests()}
 
 
 @router.get("/summary")
